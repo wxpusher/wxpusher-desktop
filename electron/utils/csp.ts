@@ -2,6 +2,7 @@ import { session, app } from 'electron';
 import { PreferencesManager } from '../managers/PreferencesManager';
 import { WindowManager } from '../managers/WindowManager';
 import { IPC_CHANNELS } from '../ipc/ipcChannels';
+import { getProductionWindowCsp } from './cspPolicy';
 
 export function setupCsp(): void {
   const isDev = !app.isPackaged;
@@ -42,10 +43,14 @@ export function setupCsp(): void {
   });
 
   // 主窗口 CSP（dev 模式放宽以支持 Vite HMR）
+  const mainWindowCsp = isDev
+    ? "default-src 'self' 'unsafe-inline' 'unsafe-eval' ws: http://localhost:* https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:* https://static.zjiecode.com https://wxpusher.zjiecode.com http://wxpusher.test.zjiecode.com https://sdk.51.la; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; frame-src 'self' https: http:"
+    : getProductionWindowCsp();
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    const csp = isDev
-      ? "default-src 'self' 'unsafe-inline' 'unsafe-eval' ws: http://localhost:* https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:* https://static.zjiecode.com https://wxpusher.zjiecode.com http://wxpusher.test.zjiecode.com https://sdk.51.la; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; frame-src 'self' https: http:"
-      : "default-src 'self'; script-src 'self' https://static.zjiecode.com https://wxpusher.zjiecode.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-src 'self' https:";
+    // 仅信任主窗口直接内嵌的消息详情。外链导航后的请求重新校验 URL。
+    const csp = !isDev && details.resourceType === 'subFrame' && isDetailFrame(details)
+      ? getProductionWindowCsp({ url: details.url, apiBaseUrl: PreferencesManager.get('baseUrl') })
+      : mainWindowCsp;
     callback({
       responseHeaders: {
         ...details.responseHeaders,
