@@ -160,18 +160,26 @@ app.on('web-contents-created', (_, contents) => {
 // Debug: capture renderer errors
 app.on('web-contents-created', (_, contents) => {
   // 详情 iframe 中的链接可能跳到其他域名；把本框架的导航目标交给渲染层关联加载错误。
-  contents.on('will-frame-navigate', (details) => {
+  const navigationTargets = new WeakMap<Electron.WebFrameMain, string>();
+  const reportDetailNavigation = (
+    details: { isMainFrame: boolean; frame: Electron.WebFrameMain | null; url: string },
+    redirect = false,
+  ) => {
     if (contents !== WindowManager.getMainWindow()?.webContents) return;
     const frame = details.frame;
     const parent = frame?.parent;
     const mainFrame = contents.mainFrame;
     if (details.isMainFrame || !parent || parent.processId !== mainFrame.processId
       || parent.routingId !== mainFrame.routingId) return;
-    WindowManager.sendToRenderer(IPC_CHANNELS.IFRAME_NAVIGATE, {
-      fromUrl: frame.url,
-      toUrl: details.url,
-    });
+    const fromUrl = redirect ? navigationTargets.get(frame) ?? frame.url : frame.url;
+    navigationTargets.set(frame, details.url);
+    WindowManager.sendToRenderer(IPC_CHANNELS.IFRAME_NAVIGATE, { fromUrl, toUrl: details.url });
+  };
+  // CSP 可能在 will-frame-navigate 之前拦截；仍需记录目标供「在浏览器中打开」使用。
+  contents.on('did-start-navigation', (details) => {
+    if (!details.isSameDocument) reportDetailNavigation(details);
   });
+  contents.on('will-redirect', (details) => reportDetailNavigation(details, true));
   contents.on('console-message', (_event, level, message, line, sourceId) => {
     const levels = ['verbose', 'info', 'warning', 'error'];
     // 仅 error/warn 级别转发，避免 renderer 高频 debug 日志撑爆文件

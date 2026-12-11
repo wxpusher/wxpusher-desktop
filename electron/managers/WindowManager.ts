@@ -6,6 +6,7 @@ import { AnnouncementBannerManager } from './AnnouncementBannerManager';
 import { UpdateManager } from './UpdateManager';
 import { logger } from '../utils/logger';
 import { getResourcePath } from '../utils/platform';
+import { attachMessageDetailLinks } from '../utils/messageDetailLinks';
 import { IPC_CHANNELS } from '../ipc/ipcChannels';
 
 export class WindowManager {
@@ -76,6 +77,8 @@ export class WindowManager {
         webviewTag: false,
       },
     });
+
+    attachMessageDetailLinks(win.webContents, () => PreferencesManager.get('baseUrl'));
 
     if (process.platform !== 'darwin') {
       win.removeMenu();

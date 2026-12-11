@@ -30,6 +30,7 @@ export default function MessageDetail({ message }: Props) {
   // did-fail-load 已判定失败的加载代次：此后该次加载的错误页 onLoad 不能再翻回成功
   const failedGenRef = useRef(-1);
   const frameUrlsRef = useRef<Set<string>>(new Set());
+  const browserUrlRef = useRef('');
   // 上一次展示的消息 ID：自动标已读只在切换到「不同消息」时触发一次
   const displayedIdRef = useRef<number | null>(null);
 
@@ -51,7 +52,8 @@ export default function MessageDetail({ message }: Props) {
     clearTimeout(timeoutTimerRef.current);
     shownAtRef.current = 0;
     const gen = ++loadGenRef.current;
-    frameUrlsRef.current = new Set([message.url]);
+    frameUrlsRef.current = new Set([message.url.split('#', 1)[0]]);
+    browserUrlRef.current = message.url;
     setStatus('loading');
 
     const isRetry = isRetryRef.current;
@@ -109,23 +111,17 @@ export default function MessageDetail({ message }: Props) {
     const url = message?.url;
     if (!url) return;
     const gen = loadGenRef.current;
-    const isKnownUrl = (candidate: string) => {
-      if (frameUrlsRef.current.has(candidate)) return true;
-      try {
-        const origin = new URL(candidate).origin;
-        return [...frameUrlsRef.current].some((known) => new URL(known).origin === origin);
-      } catch {
-        return false;
-      }
-    };
+    const isKnownUrl = (candidate: string) => frameUrlsRef.current.has(candidate.split('#', 1)[0]);
     const offNavigate = window.electronAPI.onFrameNavigate(({ fromUrl, toUrl }) => {
       if (loadGenRef.current === gen && isKnownUrl(fromUrl)) {
-        frameUrlsRef.current.add(toUrl);
+        frameUrlsRef.current.add(toUrl.split('#', 1)[0]);
+        browserUrlRef.current = toUrl;
       }
     });
     // net 错误 / HTTP>=400 即时进入错误态；Chromium 错误页随后触发的 onLoad 不会覆盖失败。
     const off = window.electronAPI.onFrameLoadFail((data) => {
-      if (data.isDetailFrame || isKnownUrl(data.url)) {
+      if (loadGenRef.current === gen && isKnownUrl(data.url)) {
+        browserUrlRef.current = data.url;
         failedGenRef.current = gen;
         settle('error', gen);
       }
@@ -206,7 +202,7 @@ export default function MessageDetail({ message }: Props) {
                 <button
                   className="detail-load-error-link"
                   onClick={() =>
-                    window.electronAPI.openExternal(message.url)
+                    window.electronAPI.openExternal(browserUrlRef.current || message.url)
                   }
                 >
                   在浏览器中打开
